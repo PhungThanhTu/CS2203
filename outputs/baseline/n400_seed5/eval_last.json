@@ -1,0 +1,56 @@
+{
+  "checkpoint": "outputs/baseline/n400_seed5/last.pt",
+  "weights": "ema",
+  "accuracy": 0.7079530638852672,
+  "macro_f1": 0.6230077659343347,
+  "weighted_f1": 0.7179982592852212,
+  "per_class": {
+    "Surprise": {
+      "precision": 0.6984126984126984,
+      "recall": 0.668693009118541,
+      "f1": 0.6832298136645962,
+      "support": 329
+    },
+    "Fear": {
+      "precision": 0.42342342342342343,
+      "recall": 0.6351351351351351,
+      "f1": 0.5081081081081081,
+      "support": 74
+    },
+    "Disgust": {
+      "precision": 0.3191489361702128,
+      "recall": 0.5625,
+      "f1": 0.4072398190045249,
+      "support": 160
+    },
+    "Happiness": {
+      "precision": 0.8852913968547641,
+      "recall": 0.8075949367088607,
+      "f1": 0.8446601941747572,
+      "support": 1185
+    },
+    "Sadness": {
+      "precision": 0.7142857142857143,
+      "recall": 0.6171548117154811,
+      "f1": 0.6621773288439955,
+      "support": 478
+    },
+    "Anger": {
+      "precision": 0.5,
+      "recall": 0.6666666666666666,
+      "f1": 0.5714285714285714,
+      "support": 162
+    },
+    "Neutral": {
+      "precision": 0.7,
+      "recall": 0.6691176470588235,
+      "f1": 0.6842105263157895,
+      "support": 680
+    }
+  },
+  "calibration": {
+    "mean_conf_correct": 0.9803097248077393,
+    "mean_conf_wrong": 0.9244775772094727,
+    "ece_10bin": 0.2564456248668057
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "accuracy": 32.11,
+  "macro_f1": 26.49,
+  "ece_10bin": 0.061,
+  "mean_conf_correct": 0.352,
+  "mean_conf_wrong": 0.329
+}

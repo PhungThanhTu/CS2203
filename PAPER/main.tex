@@ -1,0 +1,805 @@
+% IEEE SPS conference template v1.1 (ieeeconf.cls) -- camera-ready mode, 10 pt.
+\documentclass{ieeeconf}
+
+\usepackage{bm}
+\usepackage{siunitx}
+\usepackage{array}
+\usepackage{float}
+\robustify\bfseries
+\usepackage{booktabs}
+\usepackage[capitalize,nameinlink]{cleveref}
+
+% Tighten the space around floats so the report fits in six pages.
+\setlength{\textfloatsep}{10pt plus 3pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{10pt plus 3pt minus 2pt}
+
+\input{generated/macros}
+
+\title{Ada-CM: A Semi-Supervised Facial Expression Recognition\\
+under Missing Labels}
+
+\addauthor{Phung Thanh Tu}{1}
+\addaffiliation{1}{University of Information Technology, Vietnam National
+University HCMC}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Facial expression recognition (FER) enables computer system to infer emotion of human through
+face visual, enabling systems to respond to human expression. It has high impact on many domains 
+such as healthcare, mental tech, automotive \& transportation safety,...
+We study semi-supervised FER, reproducing the condition where labels are missing on the RAF-DB 
+dataset, and introduce adaptive confidence margin (Ada-CM). We use ResNet-18, pretrained with MS-Celeb-1M
+at $224\times224$ as our backbone, an exponential-moving-average (EMA) teacher, with per-class confidence margin
+with a floor of $0.8$, and a supervised-contrastive regulation algorithm. We evaluate the pipeline under multiple
+controlled label budget condition ($100$, $400$, $2000$, $4000$), and obtain \AccHundred{}, \AccFourHundred{}, \AccTwoThousand{} and
+\AccFourThousand{} on the RAF-DB test split, using the final EMA teacher weights. A Gaussian blur added to the 
+pipeline to see how it make an impact on the overall accuracy, and we discovered that this has positive impact
+on the accuracy when there are few labels, and no effect when more available labels. We also make an analysis
+on how the pipeline performs in detail, by inspecting into its errors.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+\subsection{Facial expression recognition}
+\label{sec:fer}
+
+Facial expression recognition (FER) takes an image of a face and returns the
+expression it shows. It is a core component of affective computing and is used
+in human--computer interaction, driver monitoring and clinical screening
+\cite{li2022survey}.
+
+Given an image
+\[
+x\in\mathbb{R}^{H\times W\times3},
+\]
+and the target function that maps a face to its expression,
+\[
+f:\mathbb{R}^{H\times W\times3}\to\{1,\dots,K\},
+\]
+the label of the image is
+\[
+f(x)=y,\qquad y\in\{1,\dots,K\}.
+\]
+We don't have $f$ itself. So we try to build:
+\[
+f_\theta(x)\approx f(x).
+\]
+The output $y$ is the expression class of $x$ and $K$ is the number of classes.
+We use $K=7$: surprise, fear, disgust, happiness, sadness, anger and neutral.
+
+The task is difficult because the images are in the wild: faces are often
+unclear, the expression can be subtle or blended, and different expressions are
+easily confused. Labels are also subjective: annotators disagree about blended
+expressions, so large datasets are built by repeated crowdsourcing and majority
+voting \cite{li2017rafdb}.
+
+\subsection{The semi-supervised setting}
+\label{sec:missing}
+Labels come from an expensive annotation process \cite{li2017rafdb}, while face
+images are cheap, so in most applications only a small part of the pool can be
+annotated. Semi-supervised learning formalises this situation as follows.
+
+Given a labelled set
+\[
+\mathcal{S}=\{(x_i,y_i)\}_{i=1}^{M},
+\quad x_i\in\mathbb{R}^{H\times W\times3},
+\quad y_i\in\{1,\dots,K\},
+\]
+and an unlabelled set
+\[
+\mathcal{U}=\{x_j\}_{j=M+1}^{N},\qquad M\ll N,
+\]
+whose labels are unknown, we fit a model
+\[
+f_\theta:\mathbb{R}^{H\times W\times3}\to\{1,\dots,K\}
+\]
+that approximates the target $f$, that is $f_\theta(x)\approx f(x)$ with
+$f(x)=y$, by minimising an objective with one term on $\mathcal{S}$ and one on
+$\mathcal{U}$,
+\begin{equation}
+\mathcal{L}(\theta)=\frac{1}{M}\sum_{i=1}^{M}
+\ell\big(f_\theta(x_i),y_i\big)
++\lambda\,\mathcal{R}\big(f_\theta;\mathcal{U}\big),
+\label{eq:ssl}
+\end{equation}
+where $\ell$ is the per-sample loss (cross-entropy here), $\mathcal{R}$ is the
+unlabelled objective and $\lambda$ its weight. Methods differ in how
+$\mathcal{R}$ is built; Ada-CM builds it from pseudo-labels on the accepted
+samples and a contrastive term on the rejected ones (\cref{sec:method}).
+
+This setting is neither fully supervised ($M=N$) nor unsupervised ($M=0$): a
+small labelled set anchors the label space, and the unlabelled set is the only
+source of additional data.
+
+
+\subsection{Scope and contributions}
+\label{sec:scope}
+
+We study Ada-CM, the adaptive confidence margin method introduced by Li et al.
+\cite{li2022adacm}, under missing labels. The method is described in
+\cref{sec:method}; the credit for its design belongs to the original authors.
+Our contributions are:
+
+\begin{itemize}
+\item four label-pruned versions of RAF-DB, one for each label budget
+  ($100$, $400$, $2000$ and $4000$ labelled images), with the same unlabelled
+  pool and test split;
+\item a study of the Ada-CM approach under these budgets, with a per-class,
+  calibration and error analysis of its results;
+\item a small augmentation study that adds a Gaussian blur to the strong view of
+  the selected pseudo-labelled samples, evaluated at all four budgets.
+\end{itemize}
+
+\section{Method: adaptive confidence margins}
+\label{sec:method}
+
+\subsection{Overview}
+In this study, the model learns from two sources of data. The first source is
+small: each image has a human label, so we train it with the usual
+cross-entropy. The second source is large, but it has no labels at all. For each
+unlabelled image, we make two weakly augmented views, average their predictions,
+and take the most likely class as a pseudo-label. The confidence of this
+pseudo-label decides what happens next.
+
+If the confidence is high enough, we train the model to predict the pseudo-label
+from a strongly augmented view of the same image. If it is not, we do not assign
+a label. Instead, we pull the two weak views closer in feature space, so the
+image still contributes to the representation. The threshold is not the same for
+every class: each class has its own bar, computed from the labelled set by a
+slow copy of the model (the EMA teacher). The teacher also gives the final test
+prediction. \Cref{fig:method} shows one iteration.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.90\linewidth]{figures/method.png}
+\caption{One training iteration of Ada-CM. Two weakly augmented views of an
+unlabelled image are classified by the shared ResNet-18; their averaged
+probabilities give the pseudo-label $\hat{y}$ and its confidence $c$. The
+per-class margin $T_{\hat{y}}$ either accepts the sample for a strong-view
+cross-entropy term or routes it to the contrastive term. The EMA teacher never
+receives gradients.}
+\label{fig:method}
+\end{figure}
+
+\subsection{Weak and strong views}
+\label{sec:views}
+An image becomes a tensor through one of two pipelines: the weak one keeps the
+face easy to read, the strong one distorts it on purpose.
+
+The weak view is a resize to $224$ pixels, a random crop of $224$ pixels with
+$8$ pixels of padding applied with probability $0.5$, a random horizontal flip,
+and normalisation. We use two weak view processing of a single image, the difference
+between the two is only the crop position, and whether the image flipped, we expect the
+prediction of the two views should be the same.
+
+The strong view puts RandAugment first and then repeats the weak pipeline. At
+each draw we sample three operations from the fourteen in \cref{tab:randaug}
+and give each a random strength. A cutout then paints a grey square of up to
+half the image width over a random position. The face is still there, but its
+colours, its geometry and part of its pixels have changed.
+
+The weak view stay close to the original image, so their average prediction is a fair guess
+and becomes the pseudo-label. The strong view is used as augmentation for training, which help model
+learns from the distorted version of the face image. Each unlabelled image gets two weak
+views and one strong view. \Cref{tab:views} lists the steps and
+\cref{fig:views} shows them on one image.
+
+\begin{table}[!h]
+\centering
+\caption{The two augmentation pipelines, in the order they are applied.}
+\label{tab:views}
+\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+Step & Weak & Strong \\
+\midrule
+RandAugment, 3 of 14 operations & -- & yes \\
+Cutout, up to half the width & -- & yes \\
+Resize, random crop, flip & yes & yes \\
+\midrule
+Used for & labels, pseudo-labels & training \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[!h]
+\centering
+\caption{The fourteen RandAugment operations of the strong view. Each draw
+takes three of them; a Cutout is then applied to every strong view.}
+\label{tab:randaug}
+\scriptsize
+\begin{tabular}{@{}ll@{\hspace{10pt}}ll@{}}
+\toprule
+Operation & Range & Operation & Range \\
+\midrule
+autocontrast & -- & rotate & $-30^\circ$ to $30^\circ$ \\
+brightness & 0.05--0.95 & sharpness & 0.05--0.95 \\
+colour & 0.05--0.95 & shear $x$ & $-0.3$ to $0.3$ \\
+contrast & 0.05--0.95 & shear $y$ & $-0.3$ to $0.3$ \\
+equalize & -- & solarize & 0 to $256$ \\
+identity & -- & translate $x$ & $-0.3$ to $0.3$ \\
+posterize & 4 to 8 bits & translate $y$ & $-0.3$ to $0.3$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The fourteen operations fall into two groups. The photometric ones change tone
+only: autocontrast and equalize stretch the histogram, brightness, colour,
+contrast and sharpness scale one channel statistic, posterize quantises each
+channel to four to eight bits, and solarize inverts every pixel above a
+threshold. The geometric ones move the face: rotate turns it by at most
+$30^\circ$, while the shear and translate pairs slant or shift it by at most
+$30\%$ of the side. Identity is a no-op, kept because the released list
+contains it; cutout, which always runs after the draw, paints a grey square.
+\Cref{fig:randaug} applies each operation once to the same face at three
+quarters of its range, so every effect can be read on its own.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.98\linewidth]{figures/randaug.png}
+\caption{The fourteen RandAugment operations applied to one training image,
+each at $75\%$ of its own range, plus the always-on Cutout. A training draw
+takes three of the fourteen at random and a random strength for each; the
+figure applies them one at a time so that every operation can be read on its
+own.}
+\label{fig:randaug}
+\end{figure}
+
+\begin{figure}[!h]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/views.png}
+\caption{The two pipelines on one RAF-DB training image (happiness). (a) The
+image is resized to 224 and padded by 8 px; the dashed window is the crop that
+the weak pipeline draws. (b), (c) Two weak views: the crop, with and without
+the horizontal flip. (d) One draw of the strong pipeline: three RandAugment
+operations and the always-on Cutout, which paints the grey square.}
+\label{fig:views}
+\end{figure}
+
+\subsection{Blur augmentation of the strong view}
+\label{sec:blur}
+Web images are often out of focus, so a face that is easy to read in a sharp
+crop can become ambiguous once it is blurred. To test whether the strong view
+benefits from that distortion we insert a Gaussian blur between the resize and
+the crop,
+\begin{equation}
+\begin{gathered}
+x^{s}=\big(\mathrm{crop}\circ\mathrm{blur}_{\sigma}
+\circ\mathrm{resize}\circ\mathrm{aug}\big)(x),\\
+\sigma\sim\mathcal{U}(0.1,1.0),
+\end{gathered}
+\label{eq:blur}
+\end{equation}
+with a $5\times5$ kernel applied with probability $0.5$, and $\mathrm{aug}$ the
+RandAugment draw of \cref{sec:views}. \Cref{fig:blur} isolates the blur on one
+training image at three levels.
+
+Nothing else changes: the labelled view, the two weak views, the margin rule
+and the optimiser stay as in \cref{sec:views}. We therefore train two arms on
+the same splits and seeds, a reference arm without the blur and a blur arm
+with it, and report the difference in \cref{sec:aug-results}.
+
+\begin{figure}[!h]
+\centering
+\includegraphics[width=0.95\linewidth]{figures/blur.png}
+\caption{The blur of \cref{eq:blur} on one training image at three levels,
+with no other augmentation so that only $\sigma$ changes. Top row: the $224$
+crop the network receives. Bottom row: the same crop zoomed on the eyes.
+(a) No blur. (b) $\sigma=0.5$. (c) $\sigma=1.0$, the upper end of the range.}
+\label{fig:blur}
+\end{figure}
+
+\subsection{Pseudo-labels from two weak views}
+For an unlabelled image we form two weakly augmented views $x^{w_1},x^{w_2}$ and
+average their softmax outputs,
+\begin{equation}
+\bar{p}(x)=\tfrac{1}{2}\big(\mathrm{softmax}(f_\theta(x^{w_1}))
++\mathrm{softmax}(f_\theta(x^{w_2}))\big).
+\label{eq:avg}
+\end{equation}
+The pseudo-label is $\hat{y}=\arg\max_c \bar{p}_c(x)$ and its confidence is
+$c=\bar{p}_{\hat{y}}(x)$.
+
+\subsection{Per-class adaptive margin}
+\label{sec:margin}
+The data has unbalanced distribution, so a global threshold is not enough, that is why
+Ada-CM use one margin per class, and recompute this value after each epoch on the labelled set, to
+improve the model prediction, the computation takes form of this formula:
+\begin{equation}
+T_c \leftarrow \max\left(\frac{0.97\,\overline{\mathrm{conf}}_c}
+{1+e^{-\epsilon}},\;0.8\right),
+\label{eq:margin}
+\end{equation}
+with $\epsilon$ the epoch index and $\overline{\mathrm{conf}}_c$ the mean
+confidence of correctly classified labelled samples of class $c$. A sample is
+accepted when
+\begin{equation}
+\bar{p}_{\hat{y}}(x) \ge T_{\hat{y}}.
+\label{eq:accept}
+\end{equation}
+The divisor $1+e^{-\epsilon}$ rises towards one, so the margin tightens as
+training proceeds; the $0.8$ floor prevents it from collapsing for classes that
+are still poorly separated.
+
+\subsection{Rejected samples and objective}
+\label{sec:objective}
+The sample that has low confidence score is rejected for use as pseudo label, but we know that
+the two weak view images are the same image, so we use contrastive to learn this by pulling their features
+together.
+Each iteration draws a labelled batch $\mathcal{B}_l$ and an unlabelled
+batch $\mathcal{B}_u$, both of size $16$, and optimises
+\begin{align}
+\mathcal{L} =&\; 0.5\,\mathcal{L}_{\mathrm{ce}}\big(f_\theta(x),y\big)
++ \mathcal{L}_{\mathrm{u}} + 0.1\,\mathcal{L}_{\mathrm{con}},
+\label{eq:loss}\\
+\mathcal{L}_{\mathrm{u}} =&\; \frac{1}{|\mathcal{B}_u|}
+\sum_{x\in\mathcal{B}_u} m(x)\,
+\mathrm{CE}\big(f_\theta(x^{s}),\hat{y}(x)\big),
+\label{eq:lu}\\
+\mathcal{L}_{\mathrm{con}} =&\; \mathrm{SupCon}\big([z^{w_1};z^{w_2}]\big),
+\quad \text{for } x \text{ with } m(x)=0,
+\label{eq:lc}
+\end{align}
+where $x^{s}$ is the strong view, $m(x)=\mathbf{1}[\bar{p}_{\hat{y}}(x)\ge
+T_{\hat{y}}]$ is the acceptance mask, and $z$ is the $\ell_2$-normalised
+$512$-dimensional feature.
+
+To see how the last term works, let $\mathcal{A}$ hold the two normalised
+features of every rejected image and let $p(a)$ be the other view of the image
+that produced $a$. Then
+\begin{equation}
+\mathcal{L}_{\mathrm{con}}=
+-\frac{1}{|\mathcal{A}|}\sum_{a\in\mathcal{A}}
+\log\frac{\exp\big(s(a,p(a))/\tau\big)}
+{\sum_{b\in\mathcal{A},\,b\neq a}\exp\big(s(a,b)/\tau\big)},
+\label{eq:supcon}
+\end{equation}
+with $s(a,b)=a^{\top}b$ the cosine similarity of two normalised features and
+$\tau=0.07$ the temperature. Supervised contrastive loss
+\cite{khosla2020supcon} takes its positive pairs from class labels. The
+rejected images have no label, so the only positive pair available is the two
+views of one face, and the term reduces to the SimCLR objective
+\cite{chen2020simclr}: the two views of an image are pulled together, every
+other rejected image is pushed away, and the classifier is left untouched.
+
+
+\subsection{The EMA teacher}
+\label{sec:ema}
+The method keeps a second copy of the weights $\theta'$ that is never updated by
+gradients,
+\begin{equation}
+\theta' \leftarrow \alpha\theta' + (1-\alpha)\theta,\qquad \alpha=0.999,
+\label{eq:ema}
+\end{equation}
+and uses $f_{\theta'}$ both for the margin statistic and for the final test
+evaluation. The student receives a small decoupled weight decay of
+$0.02\cdot\mathrm{lr}$ per iteration. The teacher is a lagged average, not a
+stronger model: it supplies a scalar threshold, never a target.
+
+\section{Data}
+\label{sec:data}
+
+\subsection{RAF-DB}
+\label{sec:rafdb}
+
+RAF-DB \cite{li2017rafdb} contains $12{,}271$ training and $3{,}068$ test
+aligned face images of seven expressions. \Cref{tab:classes} reports the number
+of images per class in each split. The imbalance is severe: happiness has
+$4{,}772$ training images, about $17\times$ as many as fear with $281$. This is
+not good for any label-budget study, because a uniformly sampled budget can
+leave fear with no labelled example at all. This explains why we do not sample
+labels uniformly to build the label-missing datasets. \Cref{fig:problem}
+illustrates both properties.
+
+RAF-DB was collected from the web and annotated by crowd workers: each image
+was labelled independently by about forty annotators, and the majority vote
+gives the final expression \cite{li2017rafdb}. The labels are therefore noisy by
+construction, and some expressions are ambiguous even to people, which puts a
+ceiling on the accuracy any model can reach. The seven classes are basic
+expressions; compound states such as contempt are not represented, so the label
+space is closed and fixed at $K=7$. We keep the official train/test split and
+never move a test image into the training pool, so the test numbers stay
+comparable with the ones published for RAF-DB.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/problem.png}
+\caption{Properties of the missing-label problem, illustrated on RAF-DB.
+(a)~Only a small fraction of the training pool is annotated; the remaining
+images are unlabelled. (b)~The class distribution is severely imbalanced, so a
+small label budget can leave rare classes with almost no labelled example.}
+\label{fig:problem}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+\caption{RAF-DB train and test splits, per class. The imbalance motivates the
+per-class label allocation in \cref{sec:budgets}.}
+\label{tab:classes}
+\footnotesize
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Class & Train & Test & Total \\
+\midrule
+Surprise & 1{,}290 & 329 & 1{,}619 \\
+Fear & 281 & 74 & 355 \\
+Disgust & 717 & 160 & 877 \\
+Happiness & 4{,}772 & 1{,}185 & 5{,}957 \\
+Sadness & 1{,}982 & 478 & 2{,}460 \\
+Anger & 705 & 162 & 867 \\
+Neutral & 2{,}524 & 680 & 3{,}204 \\
+\midrule
+All & 12{,}271 & 3{,}068 & 15{,}339 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Preprocessing}
+\label{sec:preprocess}
+
+RAF-DB images are already aligned and cropped around the face, so no face
+detector is used here. Each image is decoded, resized to $224\times224$ and
+normalised with the ImageNet mean $(0.485,0.456,0.406)$ and standard deviation
+$(0.229,0.224,0.225)$, because the ResNet-18 backbone was trained on that
+setting. Training adds the augmentations of \cref{sec:views}; the test split
+goes through the deterministic part only, a resize to $224$ and the same
+normalisation, so every run scores the identical $3{,}068$ tensors. The aligned
+images are stored at $100\times100$ and are upsampled to $224$; the extra
+resolution adds no detail, but it matches the input size of the ResNet-18 used
+throughout the experiments.
+
+\subsection{Removing labels}
+\label{sec:budgets}
+
+For each budget $M\in\{100,400,2000,4000\}$ we keep $M$ labelled images and
+discard the labels of the remaining $N-M$. The allocation is per class, not
+uniform over the pool: fear receives $M/10$ labels (capped at $250$) and the
+other six classes share the rest equally. \Cref{tab:quota} lists the resulting
+quotas. At $100$ labels fear therefore keeps $10$ images and each other class
+$15$; at $4000$ fear keeps $250$ and each other class $625$. No class is ever
+left without a labelled example, which a uniform draw over the pool would very
+likely do for fear. The unlabelled pool shrinks as the budget grows, from
+$12{,}171$ images at $100$ labels to $8{,}271$ at $4000$, so a larger budget
+buys both more labels and less unlabelled data. Within each class the images are
+shuffled with a fixed split seed ($5$), so the $100$-label subset is contained
+in the $400$-label subset, and so on. Differences across budgets therefore come
+from the number of labels, not from a different sample.
+
+\begin{table}[t]
+\centering
+\caption{Per-class label quotas used in the experiments. Fear is deliberately
+over-represented relative to its natural frequency.}
+\label{tab:quota}
+\footnotesize
+\begin{tabular}{@{}rrrl@{}}
+\toprule
+$M$ & Fear & Other six & Per-class vector \\
+\midrule
+100 & 10 & 15 & 15/10/15/15/15/15/15 \\
+400 & 40 & 60 & 60/40/60/60/60/60/60 \\
+2000 & 200 & 300 & 300/200/300/300/300/300/300 \\
+4000 & 250 & 625 & 625/250/625/625/625/625/625 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Evaluation metrics}
+\label{sec:metrics}
+
+\subsection{Accuracy}
+We report top-1 accuracy on the test split. With $n$ test images,
+true labels $y_i$ and predictions $\hat{y}_i$,
+\begin{equation}
+\mathrm{Acc}=\frac{1}{n}\sum_{i=1}^{n}\mathbf{1}\left[\hat{y}_i=y_i\right]
+=\frac{1}{n}\sum_{c=1}^{7}TP_c,
+\label{eq:acc}
+\end{equation}
+
+\subsection{Macro-F1}
+With $TP_c$, $FP_c$ and $FN_c$ the counts for class $c$,
+\begin{equation}
+R_c=\frac{TP_c}{TP_c+FN_c},\qquad
+F_1^{\mathrm{macro}}=\frac{1}{7}\sum_{c=1}^{7}\frac{2P_cR_c}{P_c+R_c},
+\label{eq:f1}
+\end{equation}
+where $P_c=TP_c/(TP_c+FP_c)$. Macro-$F_1$ gives every class the same weight, so
+a model that ignores fear cannot hide behind the large happiness class.
+
+\subsection{Calibration}
+The method accepts pseudo-labels by confidence, so the confidence must be
+trustworthy. We report the expected calibration error over ten equal-width bins
+$B_m$,
+\begin{equation}
+\mathrm{ECE}=\sum_{m=1}^{10}\frac{|B_m|}{n}
+\left|\mathrm{acc}(B_m)-\mathrm{conf}(B_m)\right|,
+\label{eq:ece}
+\end{equation}
+with $\mathrm{conf}(B_m)$ the mean top-1 softmax probability in bin $B_m$ and
+$n$ the number of test images \cite{guo2017calibration}.
+
+\section{Experimental setup}
+\label{sec:setup}
+
+\subsection{Implementation details}
+\Cref{tab:arch} lists the classifier in the usual ``layer, output shape,
+parameters'' form, and \cref{tab:hparams} the training hyperparameters. The
+backbone is ResNet-18 \cite{he2016resnet} pretrained on MS-Celeb-1M
+\cite{guo2016msceleb}, followed by dropout ($0.5$) and a linear layer on the
+$\ell_2$-normalised $512$-d feature; the classifier adds $3.6$k parameters to
+the $11.18$M of the network. The strong view uses the RandAugment
+implementation released with the method, described in \cref{sec:views}.
+
+\begin{table}[!t]
+\centering
+\caption{The ResNet-18 classifier, layer by layer. Shapes follow the PyTorch
+layout $(N,C,H,W)$, with a batch of one; the dropout sits on the pooled
+$512$-d feature, before the linear layer that produces the seven logits.}
+\label{tab:arch}
+\footnotesize
+\input{generated/table_arch}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Training hyperparameters, shared by every budget and every arm.}
+\label{tab:hparams}
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Setting & Value \\
+\midrule
+Backbone & ResNet-18, MS-Celeb-1M, $224\times224$ \\
+Normalisation & ImageNet mean/std \\
+Classifier & dropout $0.5$, linear on $512$-d \\
+Optimiser & Adam, lr $5\times10^{-4}$ \\
+Batch size & $16$ \\
+Schedule & $20$ epochs $\times$ $800$ iterations \\
+Seeds & $5$, $6$, $7$ \\
+Loss weights & $0.5\,\mathcal{L}_{ce}+\mathcal{L}_{u}
++0.1\,\mathcal{L}_{con}$ \\
+EMA decay / $\tau$ & $0.999$ / $0.07$ \\
+Margin & factor $0.97$, floor $0.8$ \\
+Strong view & $3$ of $14$ ops $+$ Cutout \\
+Budgets / split seed & $100$--$4000$ / $5$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Hardware and software}
+The experiments run on a single RTX~3070~Ti laptop GPU with 8~GB of memory,
+under Windows~11, in a conda environment with PyTorch. One run takes
+approximately \TrainMinutes{} minutes.
+
+\subsection{Runs}
+\label{sec:runs}
+The main ladder trains Ada-CM at the four budgets with seeds $5,6,7$. The
+supervised control uses the same backbone, schedule and labelled subsets, but
+no unlabelled data. The blur arm adds the Gaussian blur of \cref{sec:blur} to
+the unlabelled strong view; nothing else changes. Every arm is evaluated once,
+on the EMA weights of the last epoch.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Label-efficiency ladder}
+\Cref{tab:budget} reports top-1 accuracy, averaged over three seeds, and
+\cref{tab:macro} the same runs scored by macro-$F_1$. With only $100$ labelled
+images the model reaches \AccHundred; accuracy grows to \AccFourHundred{} at
+$400$, \AccTwoThousand{} at $2000$ and \AccFourThousand{} at $4000$. The macro
+score follows the same ladder, so the gain is not carried by one large class.
+\Cref{sec:supervised} then compares each number with a supervised-only control
+trained on the same labels.
+
+Every entry of \cref{tab:budget} and \cref{tab:macro} is written
+mean$\pm$std over the three seeds. The mean is the average test accuracy of the
+three runs and estimates the level a new seed would reach; the std is the
+sample standard deviation across those runs and measures how much the result
+depends on the initialisation. It is not an uncertainty on the test set: the
+split is fixed and every run scores the same $3{,}068$ images, so a large std
+means the method itself is unstable at that budget. At $100$ labels the three
+seeds give $61.7$, $66.1$ and $64.3$, i.e.\ a spread of $4.4$ points and a std
+of $2.2$: one run can sit three points away from the mean. That is why the
+small-budget numbers, and the blur gains measured on them, are read as
+tendencies supported by the spread rather than as exact values.
+
+\begin{table}[t]
+\centering
+\caption{Top-1 accuracy on the test split (mean$\pm$std over three seeds,
+single final evaluation). ``Sup.-only'' is the same backbone and schedule
+trained on the labelled subset alone, without any unlabelled image; ``Ada-CM''
+is the final EMA model, evaluated exactly once per seed; ``$+$ blur'' is the
+same method with the blur of \cref{sec:blur} in the strong view.}
+\label{tab:budget}
+\input{generated/table_budget}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Macro-$F_1$ on the test split for the same runs as \cref{tab:budget}
+(mean$\pm$std over three seeds, in percent). The two metrics rank the arms the
+same way.}
+\label{tab:macro}
+\input{generated/table_macro}
+\end{table}
+
+\subsection{Supervised-only control}
+\label{sec:supervised}
+The supervised-only column separates the two sources of each number. Of the
+\AccHundred{} points at $100$ labels, \SupHundred{} come from the pretrained
+backbone and the labelled set, and the remaining \GainHundred{} from the
+unlabelled images. The advantage falls to \GainFourHundred, \GainTwoThousand{}
+and \GainFourThousand{} as labels are added. That is the signature of a genuine
+semi-supervised gain: the unlabelled data is valuable exactly where the labelled
+set is too small to constrain the representation. The macro score tells the same
+story: \SupHundred{} accuracy at $100$ labels comes with only $43.9$
+macro-$F_1$, against $53.4$ for Ada-CM.
+
+\subsection{Does augmentation help?}
+\label{sec:aug-results}
+The last column of \cref{tab:budget} is the blur arm. At $100$ labels the blur
+raises the mean accuracy from \BlurRefHundred{} to \BlurHundred{}
+(\BlurHundredDiff{} points) while reducing the seed spread from
+\BlurRefHundredStd{} to \BlurHundredStd{}; at $400$ labels the difference is
+\BlurFourHundredDiff{}. At $2000$ and $4000$ labels the differences are
+\BlurTwoThousandDiff{} and \BlurFourThousandDiff{} points, i.e.\ no measurable
+effect, and the macro score moves by less than a point in every case. The gain
+is small --- at $100$ labels it is about $0.6$ of the supervised spread --- so we
+read it as a consistent but modest improvement rather than a new state of the
+art. The accepted fraction stays near $0.46$ and the margins near $0.97$ in both
+arms, so the gain comes from a better consistency target, not from admitting
+more pseudo-labels.
+
+\subsection{Per-class behaviour}
+\label{sec:perclass}
+\Cref{tab:perclass} breaks the result down by class, and
+\cref{tab:perclass-blur} repeats it for the blur arm. Happiness is the easiest
+class at every budget ($83.7$ $F_1$ at $100$ labels, $92.6$ at $4000$), while
+fear and disgust are the hardest, at $28.7$ and $26.9$ with $100$ labels. The
+two minority classes then behave differently: disgust improves fastest, by
+$32$ points over the ladder, whereas fear gains $23$ and finishes at $58.5$,
+only level with disgust. With three seeds we read the ordering as sampling
+noise, but it is consistent with the margin mechanism: fear has the fewest
+labelled images at every budget, so its per-class confidence estimate is the
+noisiest and limits how much unlabelled data it can exploit. The blur arm moves
+no class by more than three points, which matches the flat macro score of
+\cref{tab:macro}.
+
+\begin{table}[t]
+\centering
+\caption{Per-class $F_1$ (\%) of Ada-CM on the test split, mean over three
+seeds.}
+\label{tab:perclass}
+\input{generated/table_perclass}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Per-class $F_1$ (\%) of Ada-CM with the blur arm, mean over three
+seeds. Same runs as the last column of \cref{tab:budget}.}
+\label{tab:perclass-blur}
+\input{generated/table_perclass_blur}
+\end{table}
+
+\subsection{Confidence calibration}
+Unlabelled-data methods depend on confidence, so calibration matters.
+\Cref{tab:calib} reports the mean top-1 confidence of the images the model gets
+right and wrong, and the ten-bin ECE. Correct predictions stay near $0.96$ while
+accuracy runs from $64\%$ to $83\%$, so the small-budget model is severely
+over-confident. ECE falls from \EceHundred{} to \EceFourThousand{} as labels are
+added, and the two confidence means drift apart, which is what makes a
+confidence margin informative at all.
+
+\begin{table}[!h]
+\centering
+\caption{Calibration on the test split. ``Correct'' and ``wrong'' are the mean
+top-1 confidence of the images classified correctly and incorrectly; ECE is the
+ten-bin error of \cref{eq:ece}.}
+\label{tab:calib}
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Labels & Conf.\ correct & Conf.\ wrong & ECE \\
+\midrule
+$100$ & \ConfCorrectHundred & \ConfWrongHundred & \EceHundred \\
+$400$ & \ConfCorrectFourHundred & \ConfWrongFourHundred & \EceFourHundred \\
+$2000$ & \ConfCorrectTwoThousand & \ConfWrongTwoThousand & \EceTwoThousand \\
+$4000$ & \ConfCorrectFourThousand & \ConfWrongFourThousand
+& \EceFourThousand \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Summary}
+Three findings stand out. First, the unlabelled data is worth \GainHundred{}
+points at $100$ labels and less than one point at $4000$; the method is a
+low-label tool. Second, the per-class margins are noisy for the smallest class,
+and fear remains the weakest class even at $4000$ labels. Third, a quality
+perturbation (blur) helps slightly at the two low-label budgets and does nothing
+once the labelled set is large enough to teach the invariance.
+
+
+\section{Error analysis}
+\label{sec:errors}
+
+\subsection{Confusion matrix}
+\Cref{fig:cm} shows the confusion matrix of one run (seed $5$) at each budget,
+with raw counts: every panel adds up to the $3{,}068$ test images, and nothing
+is normalised. Accuracy moves along the diagonal from $62\%$ to $83\%$, but the
+shape of the errors is stable. Happiness is almost clean at every budget ($975$
+of $1{,}185$ at $100$ labels, $1{,}051$ at $4000$), while fear stays the
+weakest: $30$ of $74$ at $100$ labels and only $44$ at $4000$. Its errors move
+rather than shrink. At $100$ labels $12$ fear images land on surprise and $15$
+on happiness; at $4000$ surprise still takes $12$, while happiness falls to
+$4$. Disgust is the most scattered class at $100$ labels ($51$ of $160$, with
+$35$ going to neutral) and improves the most, to $124$. Neutral rises from $312$
+to $503$ of $680$, mostly at the expense of the sadness confusion. The bottom
+row repeats the picture for the blur arm: the same off-diagonal cells fill up,
+and the accuracy at $100$ labels is $3.4$ points higher, which is the gain
+discussed in \cref{sec:aug-results}. The three-seed means behind
+\cref{tab:budget} and \cref{tab:perclass} agree with these panels to within the
+seed spread.
+
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.86\linewidth]{figures/confusion.png}
+\caption{Confusion matrix of one run per budget (seed $5$): Ada-CM on the left,
+the blur arm on the right; rows are the true class and columns the prediction.
+Each cell is a raw count of test images, so every panel sums to the $3{,}068$
+images of the test split and nothing is normalised. Colour follows the same raw
+counts on one scale.}
+\label{fig:cm}
+\end{figure}
+
+\subsection{Typical failure cases}
+Three patterns account for most mistakes:
+\begin{enumerate}
+\item \emph{Fear to sadness or neutral.} Fear is rare and its visual cues (wide
+  eyes, tense mouth) are easily read as a milder expression.
+\item \emph{Neutral to sadness.} A relaxed face is sometimes read as sad,
+  especially when the mouth is slightly downturned.
+\item \emph{Disgust to anger or fear.} The wrinkled nose and raised upper lip
+  are confused with the brow lowering of anger.
+\end{enumerate}
+The per-class table shows the same pattern: at $100$ labels, disgust and neutral
+have the lowest recall, because the model has few labelled examples to learn
+their boundaries.
+
+\subsection{A pseudo-label example}
+A concrete case makes the acceptance rule visible. For the image
+\texttt{train\_08180} (true label happiness), the two weak views disagree: one
+gives neutral $94.6\%$ and happiness $5.4\%$, the other gives neutral $7.4\%$
+and happiness $92.5\%$. The average is neutral $51.0\%$ and happiness $48.9\%$,
+so the pseudo-label is neutral with confidence $0.51$. That is far below the
+margin (about $0.97$), so the sample is rejected and contributes only through
+the contrastive term: the gate refuses to train on a label the model itself
+does not trust.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+We studied Ada-CM on RAF-DB under missing labels, with three seeds per budget
+and a single blind evaluation per run. The method recovers much of the
+supervised accuracy from a small fraction of the labels: at $100$ labels it
+reaches \AccHundred{} against \SupHundred{} for a supervised control on the same
+labels, a gain of \GainHundred{} points. The gain falls to \GainFourThousand{}
+at $4000$ labels, so the value of the unlabelled data is concentrated in the
+low-label regime. The per-class analysis shows that fear remains the weakest
+class, and the calibration analysis shows that the small-budget model is
+severely over-confident. A Gaussian blur on the unlabelled strong view gives a
+small, consistent gain at $100$ and $400$ labels and no effect at $2000$ and
+$4000$.
+
+The study has limitations: one dataset, one backbone, three seeds rather than
+five, and label subsets drawn once with a fixed split seed. A modern pretrained
+backbone and a multi-seed study are the natural next steps.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

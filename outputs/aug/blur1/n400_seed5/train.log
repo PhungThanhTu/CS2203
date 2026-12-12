@@ -1,0 +1,86 @@
+Arguments: {
+  "method": "adacm",
+  "teacher": "",
+  "lab_aug": "weak",
+  "unl_aug": "ref",
+  "aug_impl": "reference",
+  "unl_blur": 1.0,
+  "dataset": "data/hf/rafdb-fer-ssl-400",
+  "n_labeled": 4000,
+  "epochs": 20,
+  "train_iteration": 800,
+  "batch_size": 16,
+  "lr": 0.0005,
+  "ema_decay": 0.999,
+  "seed": 5,
+  "num_workers": 6,
+  "out": "outputs/aug/blur1/n400_seed5",
+  "smoke": 0
+}
+Device: cuda NVIDIA GeForce RTX 3070 Ti Laptop GPU
+ResNet-18/MS-Celeb-1M params: 11.18M
+
+Epoch: [1 | 20] LR: 0.0005 Threshold=[0.8000, 0.8000, 0.8000, 0.8000, 0.8000, 0.8000, 0.8000]
+loss=0.6291 (x 1.146 / u 0.000 / s 0.563)  kept=0.000  train(EMA)=0.9450  [212s]
+
+Epoch: [2 | 20] LR: 0.0005 Threshold=[0.8000, 0.8000, 0.8000, 0.8000, 0.8000, 0.8000, 0.8000]
+loss=0.3060 (x 0.304 / u 0.101 / s 0.535)  kept=0.137  train(EMA)=1.0000  [218s]
+
+Epoch: [3 | 20] LR: 0.0005 Threshold=[0.8000, 0.8000, 0.8000, 0.8000, 0.8000, 0.8000, 0.8000]
+loss=0.4065 (x 0.161 / u 0.281 / s 0.450)  kept=0.540  train(EMA)=1.0000  [224s]
+
+Epoch: [4 | 20] LR: 0.0005 Threshold=[0.8908, 0.8393, 0.8884, 0.9034, 0.8940, 0.8905, 0.8874]
+loss=0.2680 (x 0.088 / u 0.185 / s 0.389)  kept=0.506  train(EMA)=1.0000  [227s]
+
+Epoch: [5 | 20] LR: 0.0005 Threshold=[0.9415, 0.9260, 0.9409, 0.9477, 0.9438, 0.9419, 0.9408]
+loss=0.1704 (x 0.052 / u 0.105 / s 0.391)  kept=0.407  train(EMA)=1.0000  [226s]
+
+Epoch: [6 | 20] LR: 0.0005 Threshold=[0.9587, 0.9527, 0.9582, 0.9615, 0.9597, 0.9588, 0.9584]
+loss=0.1295 (x 0.043 / u 0.074 / s 0.345)  kept=0.355  train(EMA)=1.0000  [229s]
+
+Epoch: [7 | 20] LR: 0.0005 Threshold=[0.9652, 0.9622, 0.9646, 0.9662, 0.9655, 0.9651, 0.9648]
+loss=0.1225 (x 0.035 / u 0.070 / s 0.346)  kept=0.345  train(EMA)=1.0000  [227s]
+
+Epoch: [8 | 20] LR: 0.0005 Threshold=[0.9678, 0.9659, 0.9674, 0.9684, 0.9678, 0.9676, 0.9673]
+loss=0.1231 (x 0.042 / u 0.070 / s 0.324)  kept=0.364  train(EMA)=1.0000  [228s]
+
+Epoch: [9 | 20] LR: 0.0005 Threshold=[0.9688, 0.9677, 0.9685, 0.9688, 0.9688, 0.9686, 0.9685]
+loss=0.1242 (x 0.041 / u 0.072 / s 0.317)  kept=0.374  train(EMA)=1.0000  [227s]
+
+Epoch: [10 | 20] LR: 0.0005 Threshold=[0.9693, 0.9686, 0.9690, 0.9696, 0.9692, 0.9690, 0.9690]
+loss=0.1129 (x 0.029 / u 0.068 / s 0.302)  kept=0.369  train(EMA)=1.0000  [228s]
+
+Epoch: [11 | 20] LR: 0.0005 Threshold=[0.9695, 0.9690, 0.9692, 0.9697, 0.9694, 0.9692, 0.9692]
+loss=0.1237 (x 0.029 / u 0.080 / s 0.289)  kept=0.389  train(EMA)=1.0000  [229s]
+
+Epoch: [12 | 20] LR: 0.0005 Threshold=[0.9696, 0.9693, 0.9694, 0.9698, 0.9695, 0.9695, 0.9694]
+loss=0.1162 (x 0.026 / u 0.075 / s 0.280)  kept=0.396  train(EMA)=1.0000  [229s]
+
+Epoch: [13 | 20] LR: 0.0005 Threshold=[0.9697, 0.9694, 0.9695, 0.9698, 0.9696, 0.9695, 0.9695]
+loss=0.1211 (x 0.030 / u 0.078 / s 0.281)  kept=0.417  train(EMA)=1.0000  [228s]
+
+Epoch: [14 | 20] LR: 0.0005 Threshold=[0.9697, 0.9695, 0.9696, 0.9699, 0.9697, 0.9696, 0.9697]
+loss=0.1280 (x 0.029 / u 0.087 / s 0.263)  kept=0.428  train(EMA)=1.0000  [231s]
+
+Epoch: [15 | 20] LR: 0.0005 Threshold=[0.9697, 0.9695, 0.9696, 0.9699, 0.9697, 0.9697, 0.9696]
+loss=0.1259 (x 0.024 / u 0.086 / s 0.278)  kept=0.420  train(EMA)=1.0000  [228s]
+
+Epoch: [16 | 20] LR: 0.0005 Threshold=[0.9697, 0.9696, 0.9697, 0.9699, 0.9697, 0.9697, 0.9697]
+loss=0.1298 (x 0.022 / u 0.091 / s 0.274)  kept=0.431  train(EMA)=1.0000  [232s]
+
+Epoch: [17 | 20] LR: 0.0005 Threshold=[0.9697, 0.9696, 0.9697, 0.9699, 0.9697, 0.9697, 0.9697]
+loss=0.1295 (x 0.027 / u 0.090 / s 0.259)  kept=0.456  train(EMA)=1.0000  [229s]
+
+Epoch: [18 | 20] LR: 0.0005 Threshold=[0.9698, 0.9696, 0.9697, 0.9699, 0.9698, 0.9698, 0.9697]
+loss=0.1254 (x 0.023 / u 0.087 / s 0.269)  kept=0.441  train(EMA)=1.0000  [229s]
+
+Epoch: [19 | 20] LR: 0.0005 Threshold=[0.9698, 0.9697, 0.9697, 0.9699, 0.9698, 0.9698, 0.9697]
+loss=0.1206 (x 0.022 / u 0.084 / s 0.254)  kept=0.446  train(EMA)=1.0000  [230s]
+
+Epoch: [20 | 20] LR: 0.0005 Threshold=[0.9698, 0.9697, 0.9697, 0.9699, 0.9698, 0.9698, 0.9697]
+loss=0.1193 (x 0.021 / u 0.084 / s 0.250)  kept=0.473  train(EMA)=1.0000  [230s]
+
+Total training time: 75.7 min
+Evaluating the test split once, with the final EMA weights.
+Final test (EMA), single evaluation: 0.7376
+Saved outputs/aug/blur1/n400_seed5\curves.png

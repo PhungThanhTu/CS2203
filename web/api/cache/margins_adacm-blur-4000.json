@@ -1,0 +1,37 @@
+{
+  "Surprise": {
+    "confidence": 0.9997,
+    "samples": 625,
+    "threshold": 0.9697
+  },
+  "Fear": {
+    "confidence": 0.9986,
+    "samples": 250,
+    "threshold": 0.9686
+  },
+  "Disgust": {
+    "confidence": 0.9991,
+    "samples": 625,
+    "threshold": 0.9691
+  },
+  "Happiness": {
+    "confidence": 0.9992,
+    "samples": 625,
+    "threshold": 0.9692
+  },
+  "Sadness": {
+    "confidence": 0.9989,
+    "samples": 625,
+    "threshold": 0.9689
+  },
+  "Anger": {
+    "confidence": 0.999,
+    "samples": 625,
+    "threshold": 0.9691
+  },
+  "Neutral": {
+    "confidence": 0.9961,
+    "samples": 625,
+    "threshold": 0.9662
+  }
+}
