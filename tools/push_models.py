@@ -12,9 +12,12 @@ with four files:
     README.md   model card
 
 Usage:
-    python tools/push_models.py                # seed 5, upload
-    python tools/push_models.py --seeds 5,6,7  # all three seeds
-    python tools/push_models.py --local        # build, do not upload
+    python tools/push_models.py            # seed 5, upload
+    python tools/push_models.py --local    # build, do not upload
+
+The curated repositories ship seed 5 (the checkpoint behind the report). Every
+seed of the study is in ``phungthanhtu/rafdb-fer-checkpoints``; see
+``tools/push_runs.py``.
 """
 
 import argparse
@@ -174,7 +177,8 @@ library_name: pytorch
 
 The other budgets are published as
 `{user}/{prefix}-{{100,400,2000,4000}}`. This repository ships seed
-{seed}; the other seeds of the study are available on request.
+{seed}; every seed of the study is in
+`{user}/rafdb-fer-checkpoints`.
 
 ## Files
 
@@ -273,16 +277,16 @@ def write_card(out_dir, budget, seed, meta, family):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--seeds", default="5")
+    ap.add_argument("--seed", type=int, default=5)
     ap.add_argument("--family", default="adacm",
                     choices=sorted(FAMILIES))
     ap.add_argument("--local", action="store_true", help="build, do not upload")
     ap.add_argument("--private", action="store_true")
-    ap.add_argument("--token-file", default=".HFTOKEN")
+    ap.add_argument("--token-file", default=str(ROOT / ".HFTOKEN"))
     ap.add_argument("--out", default=os.path.join(tempfile.gettempdir(),
                                                   "adacm_models"))
     args = ap.parse_args()
-    seeds = [int(s) for s in args.seeds.split(",")]
+    seeds = [args.seed]
     spec = FAMILIES[args.family]
 
     api = None

@@ -50,7 +50,7 @@ Two external artefacts are not in the repository:
 | artefact | where to put it | how to get it |
 |---|---|---|
 | RAF-DB (aligned) | `data/rafdb/DATASET/{train,test}/<1..7>/*.jpg` | https://www.kaggle.com/datasets/shuvoalok/raf-db-dataset |
-| MS-Celeb-1M ResNet-18 | `models/resnet18_msceleb.pth` | the checkpoint released with Ada-CM (also used by the original code) |
+| MS-Celeb-1M ResNet-18 | `models/resnet18_msceleb.pth` | `phungthanhtu/rafdb-fer-checkpoints` → `backbone/resnet18_msceleb.pth` |
 
 Then, from the repository root:
 
@@ -84,9 +84,14 @@ models/     MS-Celeb-1M ResNet-18 weights (not committed)
 
 ## Published artefacts
 
-Model repositories (public, one per budget and family):
+Model repositories (public, one per budget and family, seed 5):
 `phungthanhtu/rafdb-fer-adacm-{100,400,2000,4000}`,
 `...-adacm-blur-...` and `...-supervised-...`.
+
+Every run of the study — 48 checkpoints (all budgets, seeds 5–7 and the
+exploratory arms), the logs, the metrics and the per-run plots — is in
+`phungthanhtu/rafdb-fer-checkpoints`, together with the MS-Celeb-1M ResNet-18
+backbone (`backbone/resnet18_msceleb.pth`).
 
 Dataset repositories (private, research use only):
 `phungthanhtu/rafdb-fer-ssl-{100,400,2000,4000}`.

@@ -29,7 +29,7 @@ outputs/aug/<arm>/     augmentation arms, e.g. aug/strong-hard/n100_seed5
 models/                resnet18_msceleb.pth (173 MB, official checkpoint)
 data/rafdb/DATASET/    RAF-DB train/test, seven class folders
 data/hf/               parquet splits, mirrors of the Hub datasets
-tools/                 make_hf_datasets.py, push_models.py, extract_faces.py
+tools/                 make_hf_datasets.py, push_models.py, push_runs.py, extract_faces.py
 web/                   demo site: Next.js frontend + FastAPI model service
   frontend/            /train, /test, /demo (see web/README.md)
   api/                 FastAPI: splits, checkpoints, explain payloads
@@ -145,8 +145,20 @@ Rebuild and push:
 python tools/push_models.py --local                    # Ada-CM, build only
 python tools/push_models.py                            # Ada-CM, seed 5
 python tools/push_models.py --family supervised        # supervised controls
-python tools/push_models.py --seeds 5,6,7              # all three seeds
 ```
+
+Every run of the study (48 checkpoints: all budgets, seeds 5-7, and the
+exploratory arms) is mirrored, with logs and metrics, in the model repository
+`phungthanhtu/rafdb-fer-checkpoints`:
+
+```powershell
+python tools/push_runs.py --local      # list what would be uploaded
+python tools/push_runs.py              # create + upload
+```
+
+That repository also carries the pretrained backbone
+(`backbone/resnet18_msceleb.pth`), the file to put at
+`models/resnet18_msceleb.pth` before training.
 
 ## Web demo
 
